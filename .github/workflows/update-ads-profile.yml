@@ -35,9 +35,11 @@ jobs:
         run: python scripts/update_ads_profile.py
 
       - name: Commit a changed snapshot
+        id: snapshot
         run: |
           if git diff --quiet -- data/ads-profile.json; then
             echo "ADS profile is already current."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -45,15 +47,28 @@ jobs:
           git add data/ads-profile.json
           git commit -m "chore: refresh ADS profile metrics"
           git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
+      # GitHub Pages can only replace the whole site, so the artifact must hold
+      # every published file. Skip the redeploy when the metrics did not change
+      # (manual runs always redeploy).
       - name: Configure GitHub Pages
+        if: steps.snapshot.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         uses: actions/configure-pages@v6
 
       - name: Upload the refreshed website
+        if: steps.snapshot.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@v5
         with:
           path: .
 
+      # Give the Actions API a moment to list the new artifact; deploy-pages
+      # once queried it 0.3 s after upload and found nothing.
+      - name: Wait for the artifact to be listed
+        if: steps.snapshot.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        run: sleep 20
+
       - name: Deploy the refreshed website
+        if: steps.snapshot.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         id: deployment
         uses: actions/deploy-pages@v5
